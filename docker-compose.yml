@@ -1,0 +1,45 @@
+version: "3.7"
+
+services:
+  docker: # Docker-in-Docker service (provides a remote Docker daemon) – allows other containers (like Jenkins) to run Docker commands
+    image: docker:dind # Use the official Docker DinD image
+    container_name: docker
+    privileged: true # Give the container extended privileges (required for DinD to function properly)
+    environment:
+      DOCKER_TLS_CERTDIR: /certs  # Enable TLS for secure communication with the Docker daemon
+    volumes:
+      - docker-certs:/certs/client  # Persist TLS client certificates for secure Docker access
+      - docker-data:/var/lib/docker  # Persist Docker images, containers, and other state
+    networks:
+      jenkins:
+        aliases:
+          - docker 
+
+  jenkins:  # Jenkins service – CI/CD server
+    build: . 
+    container_name: jenkins
+    user: root  # Run Jenkins as root user (needed for Docker operations inside Jenkins)
+    depends_on:
+      - docker 
+    ports:
+      - "8080:8080"  # Expose Jenkins web UI on host port 8080
+      - "50000:50000"  # Expose Jenkins agent port for connecting build agents
+    environment:
+      DOCKER_HOST: tcp://docker:2376  # Tell Jenkins where to find the remote Docker daemon
+      DOCKER_CERT_PATH: /certs/client  # Path inside Jenkins container to Docker TLS certificates
+      DOCKER_TLS_VERIFY: 1  # Enable TLS verification when connecting to Docker daemon
+    volumes:
+      - jenkins-data:/var/jenkins_home 
+      - docker-certs:/certs/client:ro  # Mount Docker certificates as read-only for security
+      - ./init.groovy.d:/var/jenkins_home/init.groovy.d:ro   # Mount init scripts to configure Jenkins on startup
+    networks:
+      - jenkins
+
+volumes:
+  jenkins-data: 
+  docker-certs: 
+  docker-data: 
+
+networks:
+  jenkins:
+    driver: bridge  # Use bridge network driver (default Docker network type)
